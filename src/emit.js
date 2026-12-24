@@ -9,7 +9,7 @@
 //
 // This is a REMARK-stage transform (it runs on mdast, before `remark-rehype`),
 // even though the package is named rehype-stay: the id has to be set before the
-// hast conversion. See PLAN/README.
+// hast conversion. See the README.
 
 import { lintTree, sortFindings } from "remark-stay";
 

@@ -6,6 +6,10 @@
 
 import { attachIds } from "./emit.js";
 
+// Keeps a leading byte-order mark, which a default TextDecoder drops, and with it
+// VFile's own toString().
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+
 // vfile severity: fatal=true -> error, false -> warning, null -> info.
 function emitMessage(file, f, fail) {
   const place = f.line ? { line: f.line, column: 1 } : undefined;
@@ -28,7 +32,8 @@ export default function rehypeStay(options = {}) {
   const { lint = true, annotate = false, fail = false, ...emitOpts } = options;
 
   return function transformer(tree, file) {
-    const source = String(file.value ?? "");
+    // A vfile holds a string or bytes, and a plain Uint8Array's String() is its numbers.
+    const source = ArrayBuffer.isView(file.value) ? utf8.decode(file.value) : String(file.value ?? "");
     const { attached, findings } = attachIds(tree, source, emitOpts);
 
     if (annotate) file.data.stay = { attached, findings };

@@ -5,7 +5,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import rehypeStringify from "rehype-stringify";
-import { attach } from "remark-stay";
+import { attach, bodyHash } from "remark-stay";
 
 import rehypeStay from "../src/index.js";
 import { attachIds } from "../src/emit.js";
@@ -40,6 +40,75 @@ test("heading marker -> id on the heading element", async () => {
 test("marker-only chunk -> id on the preceding block", async () => {
   const html = await toHtml("A para.\n\n<!-- stay:chunk1 -->");
   assert.match(html, /<p id="chunk1">A para\.<\/p>/);
+});
+
+test("a leading byte-order mark leaves every id on its element", async () => {
+  const html = await toHtml("\uFEFF# One <!-- stay:h1 -->\n\nTwo.\n\n<!-- stay:p1 -->\n");
+  assert.match(html, /<h1 id="h1">One\s*<\/h1>/);
+  assert.match(html, /<p id="p1">Two\.<\/p>/);
+});
+
+test("bytes emit the same ids and findings as text, whichever byte type holds them", async () => {
+  const run = async (value) => {
+    const file = await unified()
+      .use(remarkParse)
+      .use(rehypeStay, { annotate: true })
+      .use(remarkRehype)
+      .use(rehypeStringify)
+      .process(value);
+    return { html: String(file), stay: file.data.stay, messages: file.messages.map(String) };
+  };
+  const byteForms = (buffer) => {
+    const padded = new Uint8Array(buffer.length + 5).fill(0x23);
+    padded.set(buffer, 3);
+    return {
+      Buffer: buffer,
+      Uint8Array: Uint8Array.from(buffer),
+      "Uint8Array view": padded.subarray(3, 3 + buffer.length),
+    };
+  };
+  // The stored hash covers the leading marks and the multi-byte text, so losing
+  // either one adds a HASH_DRIFT to the one DUPLICATE_ID.
+  const doc = (first) =>
+    Buffer.concat([
+      first,
+      Buffer.from(` <!-- stay:h1 hash=sha256:${bodyHash(first.toString())} -->\n\n`),
+      Buffer.from("Two.\n\n<!-- stay:p1 -->\n\nThree. <!-- stay:p1 -->\n"),
+    ]);
+  const docs = {
+    "no mark": doc(Buffer.from("# Caf\u00E9 \u{1F600}")),
+    "one mark": doc(Buffer.from("\uFEFF# Caf\u00E9 \u{1F600}")),
+    "two marks": doc(Buffer.from("\uFEFF\uFEFFCaf\u00E9 \u{1F600}")),
+    "invalid UTF-8": doc(Buffer.concat([Buffer.from("# Bad "), Buffer.from([0xff, 0xe2, 0x82]), Buffer.from(".")])),
+  };
+  for (const [name, buffer] of Object.entries(docs)) {
+    const text = await run(buffer.toString());
+    assert.deepEqual(
+      text.stay.attached.map((a) => [a.id, a.action]),
+      [["h1", "set"], ["p1", "set"], ["p1", "skip-dup"]],
+      name
+    );
+    assert.deepEqual(text.stay.findings.map((f) => f.code), ["DUPLICATE_ID"], name);
+    for (const [form, value] of Object.entries(byteForms(buffer))) {
+      const { html, stay, messages } = await run(value);
+      assert.match(html, /id="h1"[^]*id="p1"/, `${name}, ${form}`);
+      assert.deepEqual({ stay, messages }, { stay: text.stay, messages: text.messages }, `${name}, ${form}`);
+    }
+  }
+});
+
+test("a file with no value, or no bytes, emits nothing", async () => {
+  for (const value of [undefined, "", new Uint8Array()]) {
+    const file = await unified()
+      .use(remarkParse)
+      .use(rehypeStay, { annotate: true })
+      .use(remarkRehype)
+      .use(rehypeStringify)
+      .process({ value });
+    assert.equal(String(file), "");
+    assert.deepEqual(file.data.stay, { attached: [], findings: [] });
+    assert.deepEqual(file.messages, []);
+  }
 });
 
 test("list marker -> id on the whole list (§5.1)", async () => {

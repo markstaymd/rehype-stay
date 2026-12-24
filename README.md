@@ -108,7 +108,9 @@ tree and returns `{ tree, attached, findings }`, where each `attached` entry is
 One stay identifies one whole block (SPEC §5.1), so the id lands on that block's
 element: a paragraph, heading, the whole list, the whole blockquote, the whole
 table. A marker on its own line after a block (a marker-only chunk) binds the
-preceding block.
+preceding block. With `remark-gfm` loaded, prose with a table on the very next line is
+one block (SPEC §5.6), so its id lands on the paragraph; a blank line between them
+makes the table a block of its own.
 
 - **First stay wins the element id.** A second stay on the same block is reported
   (`EXTRA_STAY`) and not emitted, because an element can carry only one `id`.
