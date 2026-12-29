@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/rehype-stay)](https://www.npmjs.com/package/rehype-stay)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/rehype-stay)](https://bundlephobia.com/package/rehype-stay)
 [![tests](https://img.shields.io/github/actions/workflow/status/markstaymd/rehype-stay/test.yml?label=tests)](https://github.com/markstaymd/rehype-stay/actions/workflows/test.yml)
-[![spec](https://img.shields.io/badge/spec-v1.12-blue)](https://markstay.org)
+[![spec](https://img.shields.io/badge/spec-v1.13-blue)](https://markstay.org)
 ![License](https://img.shields.io/npm/l/rehype-stay)
 
 Make a [markstay](https://markstay.org) deep link work in a browser. The markstay
@@ -122,6 +122,13 @@ makes the table a block of its own.
   HTML block (e.g. `<div>...</div> <!-- stay:x -->`) has no element to carry an
   id: default `remark-rehype` drops the HTML. Use a normal Markdown block, or wait
   for the raw-HTML mode (see Out of scope).
+- **Link reference definitions emit no id** either (`skip-unemittable`). A run of
+  `[label]: /url` lines is one block (SPEC §5.2) and can carry a stay, but it renders
+  as nothing, so there is no element for the id.
+
+A leading byte-order mark is not part of the document (SPEC §5.7). Bytes that open with
+two of them make the plugin throw a `TypeError`, from `remark-stay`: a decoder drops one
+and the parser the other, so the tree is not the document's. Pass such a file as a string.
 
 ### Findings
 

@@ -67,18 +67,18 @@ test("bytes emit the same ids and findings as text, whichever byte type holds th
       "Uint8Array view": padded.subarray(3, 3 + buffer.length),
     };
   };
-  // The stored hash covers the leading marks and the multi-byte text, so losing
-  // either one adds a HASH_DRIFT to the one DUPLICATE_ID.
-  const doc = (first) =>
+  // The stored hash covers the multi-byte text, so losing any of it adds a HASH_DRIFT to
+  // the one DUPLICATE_ID. It does not cover the mark, which is no part of the document.
+  const doc = (first, mark = "") =>
     Buffer.concat([
+      Buffer.from(mark),
       first,
       Buffer.from(` <!-- stay:h1 hash=sha256:${bodyHash(first.toString())} -->\n\n`),
       Buffer.from("Two.\n\n<!-- stay:p1 -->\n\nThree. <!-- stay:p1 -->\n"),
     ]);
   const docs = {
     "no mark": doc(Buffer.from("# Caf\u00E9 \u{1F600}")),
-    "one mark": doc(Buffer.from("\uFEFF# Caf\u00E9 \u{1F600}")),
-    "two marks": doc(Buffer.from("\uFEFF\uFEFFCaf\u00E9 \u{1F600}")),
+    "one mark": doc(Buffer.from("# Caf\u00E9 \u{1F600}"), "\uFEFF"),
     "invalid UTF-8": doc(Buffer.concat([Buffer.from("# Bad "), Buffer.from([0xff, 0xe2, 0x82]), Buffer.from(".")])),
   };
   for (const [name, buffer] of Object.entries(docs)) {
@@ -95,6 +95,12 @@ test("bytes emit the same ids and findings as text, whichever byte type holds th
       assert.deepEqual({ stay, messages }, { stay: text.stay, messages: text.messages }, `${name}, ${form}`);
     }
   }
+});
+
+test("two byte-order marks: a string keeps its ids, and bytes are refused", async () => {
+  const md = "\uFEFF\uFEFFOne. <!-- stay:p1 -->\n";
+  assert.match(await toHtml(md), /<p id="p1">\uFEFFOne\.\s*<\/p>/);
+  await assert.rejects(toHtml(Buffer.from(md)), { name: "TypeError", message: /two byte-order marks/ });
 });
 
 test("a file with no value, or no bytes, emits nothing", async () => {
@@ -203,6 +209,39 @@ test("idClash stay-wins overwrites an existing hProperties.id; keep-existing/ski
       assert.equal(entry.action, "skip-clash");
     }
   }
+});
+
+test("link reference definitions: the stay is unemittable, and nothing is emitted", async () => {
+  // A run is one block, so a marker inside it, below it or above it names all of it.
+  // None of the definitions has an element, and the id must not land on a neighbour.
+  for (const [run, line] of [
+    ["[a]: /u\n<!-- stay:d -->\n", 4],
+    ["[a]: /u\n[b]: /v\n\n<!-- stay:d -->\n", 6],
+    ["[a]: /u\n<!-- stay:d -->\n[b]: /v\n", 4],
+    ["<!-- stay:d -->\n[a]: /u\n[b]: /v\n", 3],
+  ]) {
+    const md = `One [a]. <!-- stay:p1 -->\n\n${run}\nTwo. <!-- stay:p2 -->\n`;
+    const tree = unified().use(remarkParse).parse(md);
+    const { attached, findings } = attachIds(tree, md);
+    assert.deepEqual(attached.map((a) => [a.id, a.action, a.reason, a.nodeType]), [
+      ["p1", "set", null, "paragraph"],
+      ["d", "skip-unemittable", "definition-block", "definition"],
+      ["p2", "set", null, "paragraph"],
+    ]);
+    assert.deepEqual(findings.map((f) => [f.level, f.code, f.id, f.line]), [["warn", "UNEMITTABLE", "d", line]]);
+    assert.ok(tree.children.every((n) => n.type !== "definition" || n.data === undefined), "tree untouched");
+    const html = await toHtml(md);
+    assert.deepEqual([...html.matchAll(/id="([^"]*)"/g)].map((m) => m[1]), ["p1", "p2"], md);
+  }
+});
+
+test("link reference definitions: every stay on a run is reported, and a prefix is applied", () => {
+  const md = "[a]: /u\n<!-- stay:d -->\n[b]: /v\n<!-- stay:e -->\n";
+  const { attached, findings } = attachIds(unified().use(remarkParse).parse(md), md, { prefix: "stay-" });
+  assert.deepEqual(attached.map((a) => [a.id, a.action]), [
+    ["stay-d", "skip-unemittable"], ["stay-e", "skip-unemittable"],
+  ]);
+  assert.deepEqual(findings.map((f) => f.code), ["UNEMITTABLE", "UNEMITTABLE"]);
 });
 
 test("raw HTML block: stay is skip-unemittable, no id, UNEMITTABLE warning", async () => {

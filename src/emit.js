@@ -13,6 +13,17 @@
 
 import { lintTree, sortFindings } from "remark-stay";
 
+/**
+ * Block nodes with no element to carry an id, as `[reason, what]`. Default remark-rehype
+ * drops a raw HTML block (mdast `html`), and even allowDangerousHtml passes it through
+ * as raw, so hProperties never applies. A link reference definition, or a run of them
+ * (SPEC.md §5.2, v1.13), renders as nothing at all. Report instead of pretending.
+ */
+const NO_ELEMENT = {
+  html: ["raw-html-block", "a raw HTML block; no element to carry an id (needs the deferred raw-HTML mode)"],
+  definition: ["definition-block", "link reference definitions, which render as nothing; no element to carry an id"],
+};
+
 /** mdast node.type is what we have at this stage; the hast tag isn't known yet. */
 const nodeType = (node) => (node ? node.type : null);
 
@@ -75,10 +86,7 @@ export function attachIds(tree, source, opts = {}) {
     if (wellFormed.length === 0) continue;
 
     const nt = nodeType(b.node);
-    // A raw HTML block (mdast `html`) has no element to carry an id: default
-    // remark-rehype drops it, and even allowDangerousHtml passes it through as raw
-    // (not an element), so hProperties never applies. Report instead of pretending.
-    const emittable = b.node.type !== "html";
+    const noElement = NO_ELEMENT[b.node.type];
     let elementDecided = false; // the block's single element id has been resolved
     let decidedBySet = false; // ... and resolved by a stay emit (vs a clash block)
 
@@ -92,9 +100,10 @@ export function attachIds(tree, source, opts = {}) {
       }
       claimed.add(id);
 
-      if (!emittable) {
-        attached.push({ id, action: "skip-unemittable", previousId: null, reason: "raw-html-block", nodeType: nt, line: mk.line });
-        findings.push({ code: "UNEMITTABLE", level: "warn", id, line: mk.line, message: `stay '${id}' is on a raw HTML block; no element to carry an id (needs the deferred raw-HTML mode)` });
+      if (noElement) {
+        const [reason, what] = noElement;
+        attached.push({ id, action: "skip-unemittable", previousId: null, reason, nodeType: nt, line: mk.line });
+        findings.push({ code: "UNEMITTABLE", level: "warn", id, line: mk.line, message: `stay '${id}' is on ${what}` });
         continue;
       }
 
